@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+server*.log
+.DS_Store
+/bench-output/
