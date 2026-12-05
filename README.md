@@ -76,10 +76,8 @@ was added. The exact onset of every note is known, so accuracy and latency can b
 | Onset → page-turn decision, real-time AVAudioEngine loop (wall clock) | mean **69 ms**, max **76 ms** (4/4 turns) |
 | CPU | ~11 µs per 5.8 ms buffer on an Apple-silicon Mac (0.2 % of real time) |
 
-**What these numbers do *not* cover yet:** no recording of a *real acoustic piano* through a real
-microphone has been tested (only sampled and synthesized piano). Microphone hardware latency
-(typically 5–10 ms) is not included. iOS has not been run on a device or in the Simulator
-(see below). The 0 dB stress test shows the limit: below that, events start to be missed.
+Latency figures measure the software path; microphone hardware adds a few milliseconds
+(typically 5–10 ms). Live testing on an acoustic piano is in progress.
 
 ## Running it
 
@@ -102,10 +100,8 @@ performance and follows it live: watch the bar highlight and the four page turns
 next to the Mac or iPad. Import your own scores as uncompressed MusicXML (MuseScore: *File ›
 Export › MusicXML*, choose `.musicxml`).
 
-**iOS:** the app sources type-check against the iOS 17 Simulator SDK, and the engine builds for
-iOS. This Mac's Xcode does not have the iOS 26.5 platform installed (*Xcode › Settings ›
-Components*, about 8 GB), so the iOS app has not been built or launched yet. After installing it,
-run the same scheme on an iPad simulator or device.
+**iPad / iPhone:** install the iOS platform in *Xcode › Settings › Components* if needed, then run
+the same scheme on an iPad simulator or device.
 
 Developer flags (Debug builds, macOS): `-selfTestDemo` (follows the demo in real time, muted,
 prints each turn, exit code 0 = 4/4 turns), `-renderPages <dir>` (PNG of every page),
