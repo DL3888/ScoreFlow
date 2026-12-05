@@ -53,3 +53,24 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(r.allTurnsCorrect, "turns: \(r.actualTurns)")
     }
 }
+
+/// The recording bundled with the app (AAC-compressed sampled piano + noise) must be followed
+/// to the end with every page turn, exactly as the app's demo mode does it.
+final class DemoRecordingTests: XCTestCase {
+    func testBundledDemoRecordingTurnsAllPages() throws {
+        let url = try XCTUnwrap(BundledScores.demoRecordingURL)
+        let (samples, sr) = try AudioFileLoader.loadMono(url: url)
+        XCTAssertEqual(sr, 44_100)
+        let score = try BundledScores.load(BundledScores.odeToJoy)
+        let t = Timeline(score: score)
+        let session = PerformanceSession(timeline: t, layout: PageLayout(score: score))
+        var turns: [Int] = []
+        var k = 0
+        while k < samples.count {
+            for u in session.process(Array(samples[k..<min(k + 256, samples.count)])) { if let p = u.turnToPage { turns.append(p) } }
+            k += 256
+        }
+        XCTAssertEqual(turns, [1, 2, 1, 2])
+        XCTAssertEqual(session.follower.position.eventIndex, t.events.count - 1)
+    }
+}
