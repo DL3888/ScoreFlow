@@ -40,6 +40,8 @@ public final class ScoreFollower {
         public var timingWeight: Float = 0.35
         public var timingSigma: Double = 0.55      // log-ratio std-dev of inter-onset intervals
         public var ornamentExtraSimilarity: Float = 0.15
+        /// Sample rate of the analyzer feeding this follower (templates depend on it).
+        public var sampleRate: Double = 44_100
         public init() {}
     }
 
@@ -53,7 +55,7 @@ public final class ScoreFollower {
     public init(timeline: Timeline, settings: Settings = Settings()) {
         self.timeline = timeline
         self.settings = settings
-        templates = timeline.events.map { PitchTemplates.template(for: $0.pitches) }
+        templates = timeline.events.map { PitchTemplates.template(for: $0.pitches, sampleRate: settings.sampleRate) }
         let firstTempo = timeline.playOrder.first.map { timeline.score.measures[$0].tempoQPM } ?? 100
         secondsPerBeat = 60 / firstTempo
         position = FollowerPosition(eventIndex: -1, occurrence: 0, measureIndex: timeline.playOrder.first ?? 0,

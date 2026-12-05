@@ -26,7 +26,9 @@ public final class PerformanceSession {
                 earlyRollMeasures: Int = 1) {
         self.timeline = timeline
         analyzer = AudioAnalyzer(settings: analyzerSettings)
-        follower = ScoreFollower(timeline: timeline, settings: followerSettings)
+        var fs = followerSettings
+        fs.sampleRate = analyzerSettings.sampleRate
+        follower = ScoreFollower(timeline: timeline, settings: fs)
         turner = PageTurner(layout: layout, playOrder: timeline.playOrder, earlyRollMeasures: earlyRollMeasures)
     }
 

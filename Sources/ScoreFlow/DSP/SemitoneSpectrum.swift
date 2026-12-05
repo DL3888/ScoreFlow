@@ -105,9 +105,15 @@ public enum PitchTemplates {
     /// FFT size of the analyzer's pitch spectrum; templates are computed with the same size.
     public static let fftSize = 4096
 
-    /// Response of the analyzer to one sine, per MIDI note 21...108 and harmonic 1...8 (cached).
-    private static let responses: [[[Float]]] = {
-        let fft = fftSize, sr = 44_100.0
+    /// Response of the analyzer to one sine, per MIDI note 21...108 and harmonic 1...8,
+    /// cached per sample rate (devices run at 44.1 or 48 kHz).
+    private static var cache: [Double: [[[Float]]]] = [:]
+    private static let lock = NSLock()
+
+    private static func responses(sampleRate sr: Double) -> [[[Float]]] {
+        lock.lock(); defer { lock.unlock() }
+        if let r = cache[sr] { return r }
+        let fft = fftSize
         let spec = SemitoneSpectrum(fftSize: fft, sampleRate: sr)
         var table: [[[Float]]] = []
         var frame = [Float](repeating: 0, count: fft)
@@ -123,13 +129,15 @@ public enum PitchTemplates {
             }
             table.append(perHarmonic)
         }
+        cache[sr] = table
         return table
-    }()
+    }
 
     /// Call once at startup to build the cache off the audio path.
-    public static func warmUp() { _ = responses.count }
+    public static func warmUp(sampleRate: Double = 44_100) { _ = responses(sampleRate: sampleRate) }
 
-    public static func template(for pitches: [Int]) -> [Float] {
+    public static func template(for pitches: [Int], sampleRate: Double = 44_100) -> [Float] {
+        let responses = responses(sampleRate: sampleRate)
         var t = [Float](repeating: 0, count: SemitoneSpectrum.binCount)
         for p in pitches {
             let row = p - SemitoneSpectrum.lowestMIDI
