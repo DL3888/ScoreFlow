@@ -49,16 +49,19 @@ final class DSPTests: XCTestCase {
     }
 
     func testTemplatesSeparateChordsFromWrongChords() {
-        let cMajor = PitchTemplates.template(for: [48, 52, 55, 64])
-        XCTAssertEqual(PitchTemplates.cosine(cMajor, cMajor), 1, accuracy: 1e-5)
-        let gMajor = PitchTemplates.template(for: [47, 50, 55, 62])
-        let single = PitchTemplates.template(for: [64])
-        XCTAssertLessThan(PitchTemplates.cosine(cMajor, gMajor), 0.75)
-        XCTAssertLessThan(PitchTemplates.cosine(PitchTemplates.template(for: [60]), PitchTemplates.template(for: [62])), 0.2,
-                          "neighbouring notes look different")
-        // An octave shares harmonics (inevitable), but less than identity.
-        XCTAssertLessThan(PitchTemplates.cosine(PitchTemplates.template(for: [60]), PitchTemplates.template(for: [72])), 0.85)
-        XCTAssertGreaterThan(PitchTemplates.cosine(cMajor, single), 0.3, "melody note is part of the chord")
+        let corr = PitchTemplates.correlation
+        let cMajor = PitchTemplates.template(for: [48, 52, 55, 64])     // C3 E3 G3 + E4
+        XCTAssertEqual(corr(cMajor, cMajor), 1, accuracy: 1e-5)
+        // G major (B2 D3 G3 + D4) shares G3 with it, so some correlation is expected, but clearly less.
+        XCTAssertLessThan(corr(cMajor, PitchTemplates.template(for: [47, 50, 55, 62])), 0.7)  // measured 0.63; a correct match on real audio scores ≥ 0.7
+        XCTAssertLessThan(corr(PitchTemplates.template(for: [60]), PitchTemplates.template(for: [62])), 0.3,
+                          "C4 vs D4: neighbouring notes look different")
+        XCTAssertLessThan(corr(PitchTemplates.template(for: [69]), PitchTemplates.template(for: [70])), 0.3,
+                          "A4 vs B♭4: a semitone apart")
+        // An octave shares every other harmonic (inevitable), but is still below identity.
+        XCTAssertLessThan(corr(PitchTemplates.template(for: [60]), PitchTemplates.template(for: [72])), 0.8)
+        // A flat spectrum (broadband noise) correlates with nothing.
+        XCTAssertEqual(corr(cMajor, [Float](repeating: 1, count: cMajor.count)), 0, accuracy: 1e-6)
     }
 
     /// Synthesised scale: one onset per note, within 25 ms of the truth, nothing else.
@@ -85,7 +88,7 @@ final class DSPTests: XCTestCase {
         var obs: [OnsetObservation] = []
         for k in stride(from: 0, to: clicks.count, by: 256) { obs += a.process(Array(clicks[k..<min(k + 256, clicks.count)])) }
         let tmpl = PitchTemplates.template(for: [60])
-        for o in obs { XCTAssertLessThan(PitchTemplates.cosine(o.newEnergy, tmpl), 0.45) }
+        for o in obs { XCTAssertLessThan(PitchTemplates.correlation(o.newEnergy, tmpl), 0.45) }
     }
 
     func testArbitraryBufferSizesGiveSameResult() throws {

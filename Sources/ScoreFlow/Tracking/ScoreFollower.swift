@@ -113,7 +113,7 @@ public final class ScoreFollower {
         var best: (index: Int, score: Float, sim: Float)?
         var bestSim: Float = 0
         for j in range {
-            let sim = PitchTemplates.cosine(obs.newEnergy, templates[j])
+            let sim = max(0, PitchTemplates.correlation(obs.newEnergy, templates[j]))
             bestSim = max(bestSim, sim)
             let skipped = j - range.lowerBound
             var timing: Float = 1

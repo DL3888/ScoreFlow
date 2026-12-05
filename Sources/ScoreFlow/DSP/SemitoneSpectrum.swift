@@ -96,24 +96,86 @@ public final class SemitoneSpectrum {
 /// Expected spectra for a set of piano notes: fundamental + overtones with decaying weights.
 /// Matching an observed spectrum against these is how we recognise chords (polyphony)
 /// without having to transcribe each note separately.
+///
+/// Each harmonic is not a single spike: we run a pure sine at that frequency through the *same*
+/// `SemitoneSpectrum` the analyzer uses, so the template includes the real spectral leakage
+/// (at C3 an FFT bin is ~2.5 semitones wide; a naive one-bin template would not match).
 public enum PitchTemplates {
-    /// (semitone offset of harmonic h = 12·log2(h), weight)
-    static let harmonics: [(Int, Float)] = (1...8).map { h in
-        (Int((12 * log2(Double(h))).rounded()), Float(1.0 / pow(Double(h), 0.9)))
-    }
+    static let harmonicCount = 8
+    /// FFT size of the analyzer's pitch spectrum; templates are computed with the same size.
+    public static let fftSize = 4096
+
+    /// Response of the analyzer to one sine, per MIDI note 21...108 and harmonic 1...8 (cached).
+    private static let responses: [[[Float]]] = {
+        let fft = fftSize, sr = 44_100.0
+        let spec = SemitoneSpectrum(fftSize: fft, sampleRate: sr)
+        var table: [[[Float]]] = []
+        var frame = [Float](repeating: 0, count: fft)
+        var out: [Float] = []
+        for midi in SemitoneSpectrum.lowestMIDI...108 {
+            var perHarmonic: [[Float]] = []
+            for h in 1...harmonicCount {
+                let f = Pitch.frequency(midi: Double(midi)) * Double(h)
+                if f > 8000 { perHarmonic.append([]); continue }
+                for i in 0..<fft { frame[i] = Float(sin(2 * .pi * f * Double(i) / sr)) }
+                frame.withUnsafeBufferPointer { spec.analyze($0.baseAddress!, into: &out) }
+                perHarmonic.append(out)
+            }
+            table.append(perHarmonic)
+        }
+        return table
+    }()
+
+    /// Call once at startup to build the cache off the audio path.
+    public static func warmUp() { _ = responses.count }
 
     public static func template(for pitches: [Int]) -> [Float] {
         var t = [Float](repeating: 0, count: SemitoneSpectrum.binCount)
         for p in pitches {
-            // Low notes have weak fundamentals on a real piano; lean on their overtones.
-            let fundamentalWeight: Float = p < 40 ? 0.4 : 1.0
-            for (k, (offset, w)) in harmonics.enumerated() {
-                let bin = p + offset - SemitoneSpectrum.lowestMIDI
-                guard bin >= 0 && bin < t.count else { continue }
-                t[bin] += k == 0 ? w * fundamentalWeight : w
+            let row = p - SemitoneSpectrum.lowestMIDI
+            guard row >= 0 && row < responses.count else { continue }
+            for h in 1...harmonicCount {
+                let resp = responses[row][h - 1]
+                if resp.isEmpty { continue }
+                // Low notes have weak fundamentals on a real piano; lean on their overtones.
+                var w = Float(1.0 / pow(Double(h), 0.9))
+                if h == 1 && p < 40 { w *= 0.4 }
+                for b in t.indices { t[b] += w * resp[b] }
             }
         }
+        // Same compression as the observed feature (log1p), so loud and soft partials compare fairly.
+        for b in t.indices { t[b] = log1p(20 * t[b]) }
         return t
+    }
+
+    /// Spectral flatness (geometric mean / arithmetic mean), 0 = a few sharp peaks (pitched),
+    /// 1 = perfectly flat (noise, clicks, knocks). Used to reject mechanical transients.
+    public static func flatness(_ x: [Float]) -> Float {
+        var logSum: Double = 0, sum: Double = 0
+        for v in x {
+            let e = Double(v) + 1e-3
+            logSum += log(e); sum += e
+        }
+        let n = Double(x.count)
+        return Float(exp(logSum / n) / (sum / n))
+    }
+
+    /// Pearson correlation (cosine of the mean-centred vectors). Unlike a plain cosine, a flat
+    /// broadband spectrum (noise, a knock on the piano lid) scores ~0 against every chord, and a
+    /// chord that is *missing* expected partials is penalised, not just one that has extra ones.
+    public static func correlation(_ a: [Float], _ b: [Float]) -> Float {
+        let n = min(a.count, b.count)
+        guard n > 1 else { return 0 }
+        var ma: Float = 0, mb: Float = 0
+        vDSP_meanv(a, 1, &ma, vDSP_Length(n))
+        vDSP_meanv(b, 1, &mb, vDSP_Length(n))
+        var dot: Float = 0, na: Float = 0, nb: Float = 0
+        for i in 0..<n {
+            let x = a[i] - ma, y = b[i] - mb
+            dot += x * y; na += x * x; nb += y * y
+        }
+        guard na > 1e-12, nb > 1e-12 else { return 0 }
+        return dot / (na.squareRoot() * nb.squareRoot())
     }
 
     public static func cosine(_ a: [Float], _ b: [Float]) -> Float {
