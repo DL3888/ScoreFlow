@@ -35,6 +35,12 @@ struct PerformanceView: View {
                                                earlyRollMeasures: item.earlyRollMeasures,
                                                measuresPerPage: item.measuresPerPage, startPage: 0)
             item.lastOpened = .now
+            #if DEBUG
+            if DebugHarness.autoplayDemo, let c = controller {
+                c.muted = DebugHarness.muteDemo
+                c.playDemoRecording()
+            }
+            #endif
         } catch {
             loadError = error.localizedDescription
         }

@@ -24,6 +24,9 @@ public struct PerformancePlan: Sendable {
         public var rubatoPeriodBeats = 12.0
         public var jitter = 0.012               // seconds, random per note (hands not perfectly together)
         public var playTrills = true
+        /// Sustain pedal held through each bar (changed at the barline): every note rings
+        /// until the end of its measure, so chords pile up on top of each other.
+        public var pedal = false
         public var seed: UInt64 = 1
         public init() {}
     }
@@ -52,7 +55,11 @@ public struct PerformancePlan: Sendable {
             let tempo = timeline.score.measures[e.measureIndex].tempoQPM * style.tempoScale
             let spb = 60 / tempo
             let nextBeat = k + 1 < events.count ? events[k + 1].absoluteBeat : e.absoluteBeat + e.durationBeats
-            let dur = max(0.08, (nextBeat - e.absoluteBeat) * spb * 0.95)
+            var dur = max(0.08, (nextBeat - e.absoluteBeat) * spb * 0.95)
+            if style.pedal {
+                let barEnd = timeline.occurrenceStartBeat[e.occurrence] + timeline.score.measures[e.measureIndex].lengthBeats
+                dur = max(dur, (barEnd - e.absoluteBeat) * spb)
+            }
             var first = Double.infinity
             for p in e.pitches {
                 let j = (rng.nextDouble() * 2 - 1) * style.jitter

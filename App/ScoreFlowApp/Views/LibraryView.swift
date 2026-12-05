@@ -96,7 +96,12 @@ struct LibraryView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(importError ?? "") }
         .sheet(item: $editingTags) { TagEditor(item: $0) }
-        .task { ScoreStore.seedDemosIfNeeded(context: context) }
+        .task {
+            ScoreStore.seedDemosIfNeeded(context: context)
+            #if DEBUG
+            if DebugHarness.openDemo { selection = items.first { $0.title.hasPrefix("Ode to Joy") } }
+            #endif
+        }
     }
 
     static var musicXMLTypes: [UTType] {

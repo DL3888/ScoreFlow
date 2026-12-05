@@ -62,6 +62,71 @@ struct Row {
     func ms(_ x: Double) -> String { x.isNaN ? "–" : String(format: "%.0f", x * 1000) }
 }
 
+/// A 16-bar four-part chorale-style progression (both hands, 4–5 notes per chord, quarter and
+/// half-note chords) in G major, page breaks every 8 bars. Built in code: it exists to stress
+/// polyphonic matching, not to be pretty.
+func choraleScore() -> Score {
+    // (bass, tenor, alto, soprano) as MIDI; diatonic progression with sensible voice leading.
+    let I = [43, 55, 59, 62], IV = [48, 55, 60, 64], V = [50, 54, 57, 62], vi = [40, 52, 59, 64]
+    let ii = [45, 52, 57, 60], V7 = [50, 53 + 1, 60, 62], Iup = [43, 55, 62, 67], IV6 = [45, 57, 60, 64]
+    let bars: [[([Int], Double)]] = [
+        [(I, 1), (IV, 1), (V, 1), (I, 1)], [(vi, 2), (ii, 1), (V, 1)], [(I, 1), (IV6, 1), (V7, 2)], [(I, 4)],
+        [(Iup, 1), (vi, 1), (IV, 1), (V, 1)], [(I, 1), (ii, 1), (V, 2)], [(vi, 1), (IV, 1), (ii, 1), (V7, 1)], [(I, 4)],
+        [(IV, 2), (V, 2)], [(vi, 1), (I, 1), (IV, 1), (V, 1)], [(I, 1), (V, 1), (vi, 1), (IV6, 1)], [(ii, 2), (V7, 2)],
+        [(Iup, 1), (IV, 1), (I, 1), (V, 1)], [(vi, 1), (ii, 1), (V7, 2)], [(I, 1), (IV, 1), (V7, 1), (V, 1)], [(I, 4)],
+    ]
+    let names = ["C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B"]
+    let alters = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0]
+    var measures: [Measure] = []
+    for (i, bar) in bars.enumerated() {
+        var m = Measure(index: i, number: "\(i + 1)", time: TimeSignature(4, 4), keyFifths: 1, tempoQPM: 76, lengthBeats: 4)
+        m.newPage = i == 8
+        var beat = 0.0
+        for (chord, len) in bar {
+            for (v, midi) in chord.enumerated() {
+                let pitch = Pitch(step: names[midi % 12], alter: alters[midi % 12], octave: midi / 12 - 1)
+                var n = ScoreNote(pitch: pitch, onsetBeats: beat, durationBeats: len, staff: v < 2 ? 2 : 1, voice: v + 1)
+                n.type = len >= 4 ? "whole" : (len >= 2 ? "half" : "quarter")
+                m.notes.append(n)
+            }
+            // Bass doubled at the octave below on long chords (5 notes).
+            if len >= 2, let b = chord.first {
+                let p = Pitch(step: names[(b - 12) % 12], alter: alters[(b - 12) % 12], octave: (b - 12) / 12 - 1)
+                m.notes.append(ScoreNote(pitch: p, onsetBeats: beat, durationBeats: len, staff: 2, voice: 5))
+            }
+            beat += len
+        }
+        measures.append(m)
+    }
+    return Score(title: "Chorale study (synthetic)", composer: "ScoreFlow benchmark", measures: measures, staves: 2)
+}
+
+func choraleBench() throws -> String {
+    let score = choraleScore()
+    let t = Timeline(score: score)
+    var md = "\n## Dense polyphony: 4-part chorale, both hands, sustain pedal (sampled piano)\n\n"
+    md += "16 bars, \(t.events.count) chord events (4–5 simultaneous notes each, quarter to whole notes, G major, ♩=76), "
+    md += "sustain pedal held through every bar so chords overlap, 3 interpretations as above, 1 page turn each.\n\n"
+    md += "| Condition | Chord events matched | Wrong matches | Page turns correct | False turns | Turn latency max (ms) | Match latency p50 / p95 (ms) |\n|---|---|---|---|---|---|---|\n"
+    var perfs: [(PerformancePlan, [Float])] = []
+    for (tempo, rubato, seed) in [(1.0, 0.15, UInt64(1)), (0.75, 0.25, 2), (1.3, 0.10, 3)] {
+        var st = PerformancePlan.Style()
+        st.tempoScale = tempo; st.rubatoDepth = rubato; st.seed = seed; st.pedal = true
+        let plan = PerformancePlan(timeline: t, style: st)
+        perfs.append((SamplerRenderer.quantisedEventTimes(plan), try SamplerRenderer.render(plan)))
+    }
+    for sc in [Scenario.clean, .pink20dB, .roomNoise, .pink10dB] {
+        var row = Row(label: sc.label)
+        for (plan, audio) in perfs {
+            row.add(Evaluator.run(timeline: t, layout: PageLayout(score: score), plan: plan, audio: sc.apply(audio)))
+        }
+        md += "| \(sc.label) | \(row.matched)/\(row.events) (\(row.accuracy)) | \(row.wrong) | \(row.correctTurns)/\(row.expectedTurns) | \(row.falseTurns) | "
+        md += "\(row.ms(row.turnLatencies.max() ?? .nan)) | \(row.ms(Stats.percentile(row.matchLatencies, 50))) / \(row.ms(Stats.percentile(row.matchLatencies, 95))) |\n"
+        print("[chorale] \(sc.rawValue): \(row.matched)/\(row.events) turns \(row.correctTurns)/\(row.expectedTurns) false \(row.falseTurns)")
+    }
+    return md
+}
+
 struct Performance {
     var piece: String
     var timeline: Timeline
@@ -162,7 +227,9 @@ func bench() throws {
             try WAV.write(demo, to: outDir.appendingPathComponent("ode_to_joy_demo.wav"))
         }
     }
+    md += try choraleBench()
     md += """
+
     ## Definitions
 
     * **Event**: one attack moment in the score (a melody note, or melody + left-hand chord struck together).
@@ -235,6 +302,8 @@ func realtime(muted: Bool) throws {
 }
 
 switch command {
+case "chorale":
+    print(try choraleBench())
 case "realtime":
     try realtime(muted: !args.contains("--audible"))
 case "bench":

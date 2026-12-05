@@ -7,20 +7,28 @@ ScoreFlow is an iOS music sheet application with a differentiator: hands-free, a
 
 Key technical decisions:
 - UI: SwiftUI for a modern, declarative interface.
-- Audio Processing: AudioKit for real-time microphone input, polyphonic pitch tracking, and onset detection.
+- Audio Processing: custom Accelerate DSP on AVAudioEngine input (originally planned: AudioKit) for onset detection and polyphonic chord matching.
 - Score Format: Preprocessed MusicXML (converted from user-imported PDFs via an offline preprocessing step) for semantic musical data needed for accurate audio alignment.
 - Requirements: Extremely low latency (<200ms) for page turns with high tolerance for expressive playing (rubato, phrasing, tempo fluctuations).
 
+## Implementation status (Dec 2026 rebuild) — read README.md first
+- Implemented: engine Swift package (`Sources/ScoreFlow`), SwiftUI/SwiftData app (`App/`), benchmark CLI
+  (`Sources/ScoreFlowBench`), 45 tests. Measured results in `docs/BENCHMARK.md`.
+- AudioKit was DROPPED: its PitchTap is monophonic and untestable offline. The DSP is our own
+  (Accelerate/vDSP) and audio I/O is AVAudioEngine (`AVAudioSinkNode` mic, `AVAudioSourceNode` demo playback).
+  Never use `installTap` for the live path (100–400 ms buffers).
+- Not implemented: PDF overlay, OMR and its confidence tiers, `.mxl` reading. The app renders MusicXML itself.
+
 ## Development Setup
-- Xcode 15+ (or latest stable) with Swift 5.9+.
-- AudioKit: Install via Swift Package Manager (package URL: https://github.com/AudioKit/AudioKit.swift).
-- No additional dependencies planned at this stage.
+- Xcode 26 / Swift 6 toolchain, Swift 5 language mode. No third-party dependencies.
+- The command-line tools point at CommandLineTools on this Mac: prefix commands with
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 
 ## Common Development Commands
-- Build project: `xcodebuild -scheme ScoreFlow` (or use Xcode UI).
-- Run unit tests: `xcodebuild test -scheme ScoreFlow`.
-- SwiftLint (if installed): `swiftlint lint` to check code style.
-- Format code: `swift format` (if using SwiftFormat).
+- Engine tests: `swift test`
+- Benchmark: `swift run -c release scoreflow-bench bench` (also `realtime`, `chorale`, `trace <piece> <tempo> [--sampler] [--noisy]`)
+- App (macOS): `xcodebuild -project App/ScoreFlowApp.xcodeproj -scheme ScoreFlowApp -destination 'platform=macOS' build`
+- Regenerate demo scores: `python3 tools/make_demo_scores.py`
 
 ## High-Level Architecture
 The app is structured around the following core components (to be implemented):

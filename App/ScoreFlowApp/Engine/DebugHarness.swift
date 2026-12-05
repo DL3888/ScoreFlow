@@ -14,11 +14,38 @@ enum DebugHarness {
             renderPages(to: URL(fileURLWithPath: args[i + 1]))
             exit(0)
         }
+        if let i = args.firstIndex(of: "-snapshotDir"), i + 1 < args.count {
+            scheduleWindowSnapshots(to: URL(fileURLWithPath: args[i + 1]))
+        }
         if args.contains("-selfTestDemo") {
             Task { await selfTestDemo() }
             return true
         }
         return false
+    }
+
+    static var openDemo: Bool { CommandLine.arguments.contains("-openDemo") }
+    static var autoplayDemo: Bool { CommandLine.arguments.contains("-autoplayDemo") }
+    static var muteDemo: Bool { CommandLine.arguments.contains("-muted") }
+
+    /// Draw the app window into PNGs at a few moments of the demo (no screen-recording permission
+    /// needed: the view hierarchy is asked to draw itself into a bitmap).
+    static func scheduleWindowSnapshots(to dir: URL) {
+        #if os(macOS)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (k, t) in [2.5, 14.0, 38.5, 50.0].enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                guard let view = NSApp.windows.first(where: { $0.isVisible })?.contentView else { return }
+                guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                if let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: dir.appendingPathComponent("app_\(k + 1).png"))
+                    print("snapshot \(k + 1) at \(t)s")
+                }
+                if k == 3 { exit(0) }
+            }
+        }
+        #endif
     }
 
     static func renderPages(to dir: URL) {
